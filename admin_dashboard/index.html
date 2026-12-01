@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SafeHer — Admin Control Dashboard</title>
+  <!-- Leaflet Map CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+  <!-- ================= LOGIN SCREEN ================= -->
+  <div id="loginView" class="login-wrapper">
+    <div class="login-card">
+      <div class="brand-badge">SAFEHER COMMAND</div>
+      <h1>Admin Control Room</h1>
+      <p class="muted">Sign in with your admin credentials to monitor live SOS alerts & safety hotspots.</p>
+
+      <form id="loginForm">
+        <label>Backend API Base URL</label>
+        <input type="text" id="apiBaseInput" value="http://127.0.0.1:5000" required />
+
+        <label>Admin Phone</label>
+        <input type="text" id="phoneInput" placeholder="e.g. 9999999999" required />
+
+        <label>Password</label>
+        <input type="password" id="passwordInput" placeholder="••••••••" required />
+
+        <div id="loginError" class="error-box hidden"></div>
+        <button type="submit" class="btn-primary full-width">Sign In to Dashboard</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= MAIN DASHBOARD ================= -->
+  <div id="dashboardView" class="dashboard hidden">
+    <!-- Top Navbar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="logo-dot"></span>
+        <h2>SafeHer Admin Dashboard</h2>
+        <span id="liveIndicator" class="live-pill">LIVE POLLING (5s)</span>
+      </div>
+      <div class="topbar-right">
+        <span id="adminInfo" class="muted"></span>
+        <button id="refreshBtn" class="btn-secondary">Refresh Now</button>
+        <button id="logoutBtn" class="btn-danger-outline">Logout</button>
+      </div>
+    </header>
+
+    <!-- KPI Summary Cards -->
+    <section class="kpi-grid">
+      <div class="kpi-card urgent">
+        <span class="kpi-label">Active SOS Alerts</span>
+        <h3 id="kpiActiveSos">0</h3>
+        <span class="kpi-sub">Immediate attention required</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Total Incidents</span>
+        <h3 id="kpiTotal">0</h3>
+        <span class="kpi-sub">All SOS + Anonymous Reports</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Last 24 Hours</span>
+        <h3 id="kpiLast24">0</h3>
+        <span class="kpi-sub">Recent activity window</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">SOS vs Reports</span>
+        <h3 id="kpiSplit">0 / 0</h3>
+        <span class="kpi-sub">SOS alerts / Anonymous reports</span>
+      </div>
+    </section>
+
+    <!-- Main 2-Column Workspace -->
+    <main class="workspace">
+      <!-- Left Column: Live Incident Feed -->
+      <section class="panel feed-panel">
+        <div class="panel-header">
+          <h3>Live Incident Feed</h3>
+          <div class="filter-group">
+            <button class="filter-btn active" data-filter="all">All</button>
+            <button class="filter-btn" data-filter="active_sos">Active SOS</button>
+            <button class="filter-btn" data-filter="sos">All SOS</button>
+            <button class="filter-btn" data-filter="report">Reports</button>
+          </div>
+        </div>
+        <div id="incidentList" class="incident-list">
+          <p class="muted center-text">Loading incidents...</p>
+        </div>
+      </section>
+
+      <!-- Right Column: Hotspot Map + Analytics Charts -->
+      <div class="right-stack">
+        <section class="panel">
+          <div class="panel-header">
+            <h3>Crime & Safety Hotspot Map (30 Days)</h3>
+            <div class="legend">
+              <span><i class="dot high"></i>High (&ge;10)</span>
+              <span><i class="dot med"></i>Medium (5-9)</span>
+              <span><i class="dot low"></i>Low (&lt;5)</span>
+              <span><i class="dot sos"></i>Active SOS</span>
+            </div>
+          </div>
+          <div id="hotspotMap" class="map-box"></div>
+        </section>
+
+        <section class="charts-grid">
+          <div class="panel">
+            <div class="panel-header"><h3>Incidents by Category</h3></div>
+            <canvas id="categoryChart" height="190"></canvas>
+          </div>
+          <div class="panel">
+            <div class="panel-header"><h3>Hourly Risk Trend (IST)</h3></div>
+            <canvas id="hourlyChart" height="190"></canvas>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- ================= SOS DETAIL MODAL ================= -->
+  <div id="detailModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modalTitle">Incident Details</h3>
+        <button id="closeModalBtn" class="btn-secondary">Close</button>
+      </div>
+      <div id="modalBody" class="modal-body"></div>
+      <div id="modalActions" class="modal-actions"></div>
+    </div>
+  </div>
+
+  <!-- Leaflet Map & Chart.js CDNs -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
