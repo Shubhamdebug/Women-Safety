@@ -24,10 +24,14 @@ class AppConfig {
   /// Two peaks closer than this count as one (a single jolt rings for a few samples).
   static const shakePeakGap = Duration(milliseconds: 120);
 
-  /// TODO: put your campus coordinates here (do not guess them).
-  /// This placeholder only shows an overview of India.
-  static const campusCenter = LatLng(20.5937, 78.9629);
-  static const campusZoom = 4.5;
+  /// Fallback start view for the maps: an overview of India. It is NOT tied to a
+  /// campus, and the maps can be panned and zoomed anywhere. When the phone's
+  /// location is known, the Safety Map and the Report map open there instead.
+  static const defaultCenter = LatLng(20.5937, 78.9629);
+  static const defaultZoom = 4.5;
+
+  /// Street-level zoom for a map that opens on the user's location or a report.
+  static const nearbyZoom = 15.0;
 
   /// Backend address. 10.0.2.2 reaches your laptop from the Android EMULATOR.
   /// For a REAL phone, build with your laptop's Wi-Fi IP, e.g.:
