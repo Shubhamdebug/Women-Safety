@@ -162,6 +162,7 @@ Base URL: `http://<laptop-ip>:5000` · All bodies are JSON · Protected routes n
 | Method | Path | Body / notes |
 |---|---|---|
 | POST | `/api/sos` | `id` (UUID made on the phone), `latitude` + `longitude` (**optional**: leave both out if the phone has no GPS fix; sending only one is an error), `battery_level` (0-100), `trigger` (`button`/`shake`/`low_battery`/`timer`/`voice`/`other`), `timestamp` (ISO, optional). Alerts guardians. Same `id` sent again returns `duplicate: true`, no second alert. |
+| POST | `/api/prealert/battery` | `battery_level` (**required**, whole number 0-100), `id` (UUID made on the phone, optional), `latitude` + `longitude` (**optional**, both or neither), `timestamp` (ISO, optional). Low-battery heads-up for guardians. Saved as `kind: "battery"`, `status: "notice"`: it is **not** an SOS (not in `/api/sos/mine`, not counted in admin stats or hotspots; see it with `/api/admin/incidents?kind=battery`). Guardians get a "SafeHer NOTICE" SMS. Same `id` again returns `duplicate: true`; a second one within 15 minutes returns `throttled: true` and sends nothing. |
 | POST | `/api/sos/<id>/location` | `latitude, longitude, timestamp` — send every few seconds while active |
 
 > An SOS saved without a location stores `latitude`/`longitude` as `null`, the SMS says the location is not available, and the first `/location` point after it becomes the SOS location. `/api/admin/hotspots` ignores such incidents (counted in `without_location`). The dashboard must skip `null` coordinates when drawing markers.

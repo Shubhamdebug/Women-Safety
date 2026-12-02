@@ -265,3 +265,70 @@ def test_hotspots_skip_sos_without_location(client):
     assert len(body["hotspots"]) == 1 and body["hotspots"][0]["incident_count"] == 1
     feed = client.get("/api/admin/incidents", headers=admin_headers(client))
     assert feed.status_code == 200 and len(feed.get_json()["incidents"]) == 2
+
+
+# ---------- battery pre-alert ----------
+def _battery_body(**extra):
+    body = {"id": str(uuid.uuid4()), "battery_level": 14, "latitude": 16.70, "longitude": 74.24}
+    body.update(extra)
+    return body
+
+
+def test_battery_prealert_is_a_notice_not_an_sos(client, capsys):
+    h = register(client)
+    client.post("/api/guardians", json={"name": "Mom", "phone": "9822222222"}, headers=h)
+    r = client.post("/api/prealert/battery", json=_battery_body(), headers=h)
+    assert r.status_code == 201
+    inc = r.get_json()["incident"]
+    assert inc["kind"] == "battery" and inc["status"] == "notice" and inc["battery_level"] == 14
+    assert len(r.get_json()["alerts"]) == 2  # 1 guardian + dashboard audit entry
+    text = capsys.readouterr().out
+    assert "NOTICE" in text and "battery is low (14%)" in text and "not an emergency" in text
+    assert "ALERT" not in text and "may need help" not in text
+    # It must not show up as an SOS anywhere the app or admin counts emergencies.
+    assert client.get("/api/sos/mine", headers=h).get_json()["incidents"] == []
+    assert client.get(f"/api/sos/{inc['id']}", headers=h).status_code == 404
+    admin = admin_headers(client)
+    assert client.get("/api/admin/incidents?status=active", headers=admin).get_json()["incidents"] == []
+    assert len(client.get("/api/admin/incidents?kind=battery", headers=admin).get_json()["incidents"]) == 1
+    assert client.get("/api/admin/stats", headers=admin).get_json()["total"] == 0
+    assert client.get("/api/admin/hotspots", headers=admin).get_json()["total_incidents"] == 0
+
+
+def test_battery_prealert_is_idempotent_and_throttled(client):
+    h = register(client)
+    client.post("/api/guardians", json={"name": "Mom", "phone": "9822222222"}, headers=h)
+    body = _battery_body()
+    assert client.post("/api/prealert/battery", json=body, headers=h).status_code == 201
+    again = client.post("/api/prealert/battery", json=body, headers=h)  # retry, same id
+    assert again.status_code == 200 and again.get_json()["duplicate"] is True
+    other = client.post("/api/prealert/battery", json=_battery_body(), headers=h)  # new id, too soon
+    assert other.status_code == 200 and other.get_json()["throttled"] is True
+    with client.app.app_context():
+        assert Incident.query.filter_by(kind="battery").count() == 1
+        assert AlertLog.query.count() == 2  # sent once only
+
+
+def test_battery_prealert_validation_and_auth(client):
+    h = register(client)
+    assert client.post("/api/prealert/battery", json=_battery_body()).status_code == 401
+    for bad in (None, -1, 101, "14", 14.5, True):
+        r = client.post("/api/prealert/battery", json=_battery_body(battery_level=bad), headers=h)
+        assert r.status_code == 400, bad
+    assert client.post("/api/prealert/battery", json=_battery_body(latitude=None), headers=h).status_code == 400
+    assert client.post("/api/prealert/battery", json=_battery_body(id="nope"), headers=h).status_code == 400
+
+
+def test_battery_prealert_without_location_still_sends(client, capsys):
+    h = register(client)
+    client.post("/api/guardians", json={"name": "Mom", "phone": "9822222222"}, headers=h)
+    r = client.post("/api/prealert/battery", json={"battery_level": 9}, headers=h)
+    assert r.status_code == 201 and r.get_json()["incident"]["latitude"] is None
+    assert "Last known location: not available" in capsys.readouterr().out
+
+
+def test_battery_prealert_does_not_block_a_real_sos(client):
+    h = register(client)
+    client.post("/api/prealert/battery", json=_battery_body(), headers=h)
+    r = client.post("/api/sos", json={"trigger": "button", "latitude": 16.7, "longitude": 74.24}, headers=h)
+    assert r.status_code == 201 and r.get_json()["incident"]["kind"] == "sos"

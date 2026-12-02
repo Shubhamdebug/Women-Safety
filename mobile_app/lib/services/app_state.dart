@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:uuid/uuid.dart';
 
 import '../config/app_config.dart';
@@ -451,6 +452,46 @@ class AppState extends ChangeNotifier {
   void _closeOnServer(EmergencyEvent e, String status) {
     if (e.syncStatus != 'received') return; // the server never heard about it
     unawaited(_postSos('/api/sos/${e.id}/resolve', {'status': status}));
+  }
+
+  /// Low-battery pre-alert. NOT an SOS: it never opens the countdown or starts
+  /// live sharing. Returns true once the server has it (a repeat of the same id
+  /// or a throttled request also counts), so the monitor can stop retrying.
+  Future<bool> sendBatteryPreAlert(String eventId, int level) async {
+    final owner = user;
+    if (owner == null || !online) return false;
+    final where = await _lastKnownCoords();
+    if (user != owner) return false;
+    final r = await _postSos(
+      '/api/prealert/battery',
+      SosPayloadAdapter.batteryPreAlert(
+        id: eventId,
+        batteryPercent: level,
+        at: DateTime.now(),
+        latitude: where?[0],
+        longitude: where?[1],
+      ),
+    );
+    if (user != owner) return false;
+    return r.ok;
+  }
+
+  /// Last known position WITHOUT asking for permission (a system dialog at 15%
+  /// battery would only get in the way). null = send the pre-alert without one.
+  Future<List<double>?> _lastKnownCoords() async {
+    try {
+      final permission = await Geolocator.checkPermission();
+      if (permission != LocationPermission.always &&
+          permission != LocationPermission.whileInUse) {
+        return null;
+      }
+      final p = await Geolocator.getLastKnownPosition().timeout(
+        const Duration(seconds: 3),
+      );
+      return p == null ? null : [p.latitude, p.longitude];
+    } catch (_) {
+      return null;
+    }
   }
 
   void cancelEvent(EmergencyEvent e) {

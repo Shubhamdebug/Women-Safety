@@ -1,8 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'config/routes.dart';
 import 'config/theme.dart';
 import 'services/app_state.dart';
+import 'services/battery_monitor.dart';
+import 'services/plugin_battery_source.dart';
 import 'services/shake_service.dart';
+import 'widgets/low_battery_dialog.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -25,6 +30,19 @@ Future<void> main() async {
       AppState.I.changed();
     },
   );
+  // Low-battery pre-alert: one warning on this phone + one text to the guardians
+  // per low-battery episode (not an SOS).
+  final warned = <String>{};
+  BatteryMonitor(
+    source: PluginBatterySource(),
+    onLow: (id, level) async {
+      final sent = await AppState.I.sendBatteryPreAlert(id, level);
+      if (AppState.I.user != null && warned.add(id)) {
+        unawaited(warnLowBattery(level, contactsNotified: sent));
+      }
+      return sent;
+    },
+  ).start();
 }
 
 class SafetyApp extends StatelessWidget {

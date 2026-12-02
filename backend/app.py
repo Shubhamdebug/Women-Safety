@@ -18,12 +18,13 @@ def create_app(config_overrides=None):
     db.init_app(app)
     limiter.init_app(app)
 
-    from routes import admin, auth, guardians, reports, sos
+    from routes import admin, auth, guardians, prealert, reports, sos
 
     app.register_blueprint(auth.bp, url_prefix="/api/auth")
     app.register_blueprint(guardians.bp, url_prefix="/api/guardians")
     app.register_blueprint(sos.bp, url_prefix="/api/sos")
     app.register_blueprint(reports.bp, url_prefix="/api/reports")
+    app.register_blueprint(prealert.bp, url_prefix="/api/prealert")
     app.register_blueprint(admin.bp, url_prefix="/api/admin")
 
     with app.app_context():
