@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import '../config/app_config.dart';
 import '../config/theme.dart';
 import '../services/app_state.dart';
+import '../services/map_start.dart';
 import '../widgets/common.dart';
 import '../widgets/osm_map.dart';
 
@@ -23,9 +27,35 @@ class _S12State extends State<S12Report> {
   TimeOfDay _time = TimeOfDay.now();
   LatLng? _point;
   bool _busy = false;
+  final _map = MapController();
+  bool _mapReady = false;
+  bool _movedToMe = false;
+  LatLng? _me;
+
+  @override
+  void initState() {
+    super.initState();
+    // Open the map where the user is, so marking the spot is one tap, not a
+    // search across the whole country. Never asks for permission.
+    unawaited(
+      MapStart.I.userLocation().then((p) {
+        if (!mounted || p == null) return;
+        _me = p;
+        _goToMe();
+      }),
+    );
+  }
+
+  void _goToMe() {
+    final me = _me;
+    if (me == null || !_mapReady || _movedToMe || _point != null) return;
+    _movedToMe = true;
+    _map.move(me, AppConfig.nearbyZoom);
+  }
 
   @override
   void dispose() {
+    _map.dispose();
     _location.dispose();
     _desc.dispose();
     super.dispose();
@@ -103,9 +133,14 @@ class _S12State extends State<S12Report> {
                 child: SizedBox(
                   height: 220,
                   child: OsmMap(
-                    center: _point ?? AppConfig.campusCenter,
-                    zoom: AppConfig.campusZoom,
+                    center: _point ?? AppConfig.defaultCenter,
+                    zoom: AppConfig.defaultZoom,
                     points: _point == null ? const [] : [_point!],
+                    controller: _map,
+                    onReady: () {
+                      _mapReady = true;
+                      _goToMe();
+                    },
                     onTap: (p) => setState(() => _point = p),
                   ),
                 ),

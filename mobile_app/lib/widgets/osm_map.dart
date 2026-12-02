@@ -11,6 +11,12 @@ class OsmMap extends StatelessWidget {
   final List<LatLng> points;
   final Color dotColor;
   final void Function(LatLng)? onTap;
+
+  /// Lets a screen move the map later (for example to the user's location).
+  final MapController? controller;
+
+  /// Called once the map is on screen and [controller] can be used.
+  final VoidCallback? onReady;
   const OsmMap({
     super.key,
     required this.center,
@@ -18,14 +24,18 @@ class OsmMap extends StatelessWidget {
     this.points = const [],
     this.dotColor = AppColors.orange,
     this.onTap,
+    this.controller,
+    this.onReady,
   });
 
   @override
   Widget build(BuildContext context) => Stack(children: [
         FlutterMap(
+          mapController: controller,
           options: MapOptions(
             initialCenter: center,
             initialZoom: zoom,
+            onMapReady: onReady,
             onTap: onTap == null ? null : (_, p) => onTap!(p),
           ),
           children: [
