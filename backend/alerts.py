@@ -36,12 +36,33 @@ def _send_sms(phone, text):
     return "simulated", "twilio not configured"
 
 
+def build_battery_message(user, incident):
+    """A heads-up, not an emergency: the wording must never read like an SOS."""
+    if incident.latitude is None or incident.longitude is None:
+        link = "not available"
+    else:
+        link = f"https://maps.google.com/?q={incident.latitude},{incident.longitude}"
+    return (
+        f"SafeHer NOTICE: {user.name}'s phone battery is low ({incident.battery_level}%). "
+        f"Last known location: {link}. This is not an emergency alert."
+    )
+
+
 def dispatch_sos(incident, user):
+    """Alert all guardians about an SOS."""
+    return _dispatch(incident, user, build_message(user, incident))
+
+
+def dispatch_battery_prealert(incident, user):
+    """Tell all guardians the phone battery is low (not an SOS)."""
+    return _dispatch(incident, user, build_battery_message(user, incident))
+
+
+def _dispatch(incident, user, text):
     """
-    Send alerts to all guardians. One failed SMS never stops the others, and a
+    Send one message to all guardians. One failed SMS never stops the others, and a
     failure never undoes the saved incident (storage and delivery are separate).
     """
-    text = build_message(user, incident)
     results = []
 
     for guardian in user.guardians:

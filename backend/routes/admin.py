@@ -64,7 +64,7 @@ def hotspots():
         return error("cell must be greater than 0.")
 
     cutoff = utcnow() - timedelta(days=days)
-    items = Incident.query.filter(Incident.created_at >= cutoff).all()
+    items = Incident.query.filter(Incident.created_at >= cutoff, Incident.kind != "battery").all()
     located = [i for i in items if i.latitude is not None and i.longitude is not None]
 
     cells = defaultdict(lambda: {"count": 0, "lat": 0.0, "lon": 0.0, "hours": Counter()})
@@ -108,7 +108,7 @@ def stats():
     except ValueError:
         return error("tz_offset must be a number.")
 
-    items = Incident.query.all()
+    items = Incident.query.filter(Incident.kind != "battery").all()  # notices are not incidents
     last_24h = utcnow() - timedelta(hours=24)
     return jsonify(
         {

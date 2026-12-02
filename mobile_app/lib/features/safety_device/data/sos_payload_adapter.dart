@@ -26,6 +26,23 @@ class SosPayloadAdapter {
     };
   }
 
+  /// POST /api/prealert/battery. A notice for guardians, never an SOS.
+  static Map<String, dynamic> batteryPreAlert({
+    required String id,
+    required int batteryPercent,
+    required DateTime at,
+    double? latitude,
+    double? longitude,
+  }) => {
+    'id': id,
+    'battery_level': batteryPercent,
+    'timestamp': at.toUtc().toIso8601String(),
+    if (latitude != null && longitude != null) ...{
+      'latitude': latitude,
+      'longitude': longitude,
+    },
+  };
+
   static Map<String, dynamic> ping(device.LocationSnapshot location) => {
     'latitude': location.latitude,
     'longitude': location.longitude,
