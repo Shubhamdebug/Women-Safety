@@ -54,7 +54,7 @@ class AppConfig {
 
   /// Deployed cloud backend URL (Render). When non-empty and no override is set,
   /// the app connects here from any network (mobile data, Wi-Fi, hotspot).
-  static const defaultProductionUrl = '';
+  static const defaultProductionUrl = 'https://kavach-backend-p284.onrender.com';
 
   static const defaultMdnsHost = 'kavach.local';
   static const defaultServerPort = 5000;

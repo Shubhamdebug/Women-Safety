@@ -1,7 +1,7 @@
 const defaultApiBase =
   window.location.protocol.startsWith("http") && window.location.pathname.startsWith("/dashboard")
     ? window.location.origin
-    : "http://127.0.0.1:5000";
+    : "https://kavach-backend-p284.onrender.com";
 
 let API_BASE = localStorage.getItem("safeher_api") || defaultApiBase;
 let TOKEN = localStorage.getItem("safeher_admin_token") || "";

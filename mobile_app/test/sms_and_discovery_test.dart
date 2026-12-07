@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:wsa_app/config/app_config.dart';
 import 'package:wsa_app/features/safety_device/application/sos_tracking_session.dart';
 import 'package:wsa_app/features/safety_device/domain/models.dart' as device;
 import 'package:wsa_app/features/safety_device/domain/ports.dart';
@@ -211,5 +212,14 @@ void main() {
     final auto = await discovery.setCustomUrl('');
     expect(auto, 'http://kavach.local:5000');
     expect(discovery.canAutoDiscover, isTrue);
+
+    expect(
+      AppConfig.defaultProductionUrl,
+      'https://kavach-backend-p284.onrender.com',
+    );
+    expect(
+      ServerDiscovery().activeUrl,
+      'https://kavach-backend-p284.onrender.com',
+    );
   });
 }
