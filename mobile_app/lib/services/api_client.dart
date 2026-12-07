@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
-import '../config/app_config.dart';
+import 'server_discovery.dart';
 
 /// Result of one backend call. The backend always answers JSON; errors look like
 /// {"error": "message"}.
@@ -18,10 +18,10 @@ class ApiClient {
   ApiClient._();
   static final ApiClient I = ApiClient._();
 
-  /// JWT from /api/auth/login. Kept in memory only for now.
+  /// JWT from /api/auth/login.
   String? token;
 
-  Uri _uri(String path) => Uri.parse('${AppConfig.apiBaseUrl}$path');
+  Uri _uri(String path) => Uri.parse('${ServerDiscovery.I.activeUrl}$path');
 
   /// [auth] false = do not attach the login token (used for anonymous reports).
   Map<String, String> _headers({bool auth = true}) => {
@@ -41,20 +41,54 @@ class ApiClient {
       _send(() => http.delete(_uri(path), headers: _headers()));
 
   Future<ApiResult> _send(Future<http.Response> Function() call) async {
+    await ServerDiscovery.I.ensureInitialized();
     try {
-      final res = await call().timeout(const Duration(seconds: 10));
-      Map<String, dynamic> data = {};
-      try {
-        final decoded = jsonDecode(res.body);
-        if (decoded is Map<String, dynamic>) data = decoded;
-      } catch (_) {}
-      final ok = res.statusCode >= 200 && res.statusCode < 300;
-      final err = ok ? null : (data['error']?.toString() ?? 'Server error (${res.statusCode}).');
-      return ApiResult(ok, res.statusCode, data, err);
+      return await _execute(call);
     } on TimeoutException {
-      return const ApiResult(false, 0, {}, 'Server did not respond. Check Wi-Fi and server address.');
+      if (ServerDiscovery.I.canAutoDiscover) {
+        final found = await ServerDiscovery.I.discover();
+        if (found != null) {
+          try {
+            return await _execute(call);
+          } catch (_) {}
+        }
+      }
+      return const ApiResult(
+        false,
+        0,
+        {},
+        'Server did not respond. Make sure phone and laptop are on the same Wi-Fi or hotspot.',
+      );
     } catch (_) {
-      return const ApiResult(false, 0, {}, 'Cannot reach the server. Is it running, on the same Wi-Fi?');
+      if (ServerDiscovery.I.canAutoDiscover) {
+        final found = await ServerDiscovery.I.discover();
+        if (found != null) {
+          try {
+            return await _execute(call);
+          } catch (_) {}
+        }
+      }
+      return const ApiResult(
+        false,
+        0,
+        {},
+        'Cannot reach the server. Is it running on the same Wi-Fi or hotspot?',
+      );
     }
+  }
+
+  Future<ApiResult> _execute(Future<http.Response> Function() call) async {
+    final timeout = ServerDiscovery.I.activeUrl.startsWith('https://')
+        ? const Duration(seconds: 55)
+        : const Duration(seconds: 8);
+    final res = await call().timeout(timeout);
+    Map<String, dynamic> data = {};
+    try {
+      final decoded = jsonDecode(res.body);
+      if (decoded is Map<String, dynamic>) data = decoded;
+    } catch (_) {}
+    final ok = res.statusCode >= 200 && res.statusCode < 300;
+    final err = ok ? null : (data['error']?.toString() ?? 'Server error (${res.statusCode}).');
+    return ApiResult(ok, res.statusCode, data, err);
   }
 }

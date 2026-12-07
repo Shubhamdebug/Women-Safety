@@ -75,6 +75,25 @@ class SessionStore {
     } catch (_) {}
   }
 
+  // ---------- fake call: the caller the user used last ----------
+  static Future<void> saveFakeCaller(String name, String number) async {
+    try {
+      await _s.write(key: 'fake_caller_name', value: name);
+      await _s.write(key: 'fake_caller_number', value: number);
+    } catch (_) {}
+  }
+
+  /// (name, number), or null if nothing was saved yet.
+  static Future<(String, String)?> loadFakeCaller() async {
+    try {
+      final name = await _s.read(key: 'fake_caller_name');
+      if (name == null || name.isEmpty) return null;
+      return (name, await _s.read(key: 'fake_caller_number') ?? '');
+    } catch (_) {
+      return null;
+    }
+  }
+
   static Future<bool> loadSetupDone() async {
     try {
       return await _s.read(key: 'setup_done') == '1';
@@ -86,6 +105,76 @@ class SessionStore {
   static Future<void> saveSetupDone(bool v) async {
     try {
       await _s.write(key: 'setup_done', value: v ? '1' : '0');
+    } catch (_) {}
+  }
+
+  // ---------- server URL / discovery cache ----------
+  static Future<String?> loadCustomServerUrl() async {
+    try {
+      final v = await _s.read(key: 'custom_server_url');
+      return (v == null || v.trim().isEmpty) ? null : v.trim();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> saveCustomServerUrl(String? url) async {
+    try {
+      if (url == null || url.trim().isEmpty) {
+        await _s.delete(key: 'custom_server_url');
+      } else {
+        await _s.write(key: 'custom_server_url', value: url.trim());
+      }
+    } catch (_) {}
+  }
+
+  static Future<String?> loadDiscoveredServerUrl() async {
+    try {
+      final v = await _s.read(key: 'discovered_server_url');
+      return (v == null || v.trim().isEmpty) ? null : v.trim();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> saveDiscoveredServerUrl(String url) async {
+    try {
+      await _s.write(key: 'discovered_server_url', value: url.trim());
+    } catch (_) {}
+  }
+
+  // ---------- cached emergency contacts (so host-phone SMS works offline) ----------
+  static const _contactsKey = 'cached_contacts';
+
+  static Future<void> saveContacts(
+      List<Map<String, dynamic>> contacts, String phone) async {
+    try {
+      await _s.write(
+        key: _contactsKey,
+        value: jsonEncode({'phone': phone, 'contacts': contacts}),
+      );
+    } catch (_) {}
+  }
+
+  static Future<List<Map<String, dynamic>>> loadContacts(String phone) async {
+    try {
+      final raw = await _s.read(key: _contactsKey);
+      if (raw == null) return const [];
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic> || decoded['phone'] != phone) {
+        return const [];
+      }
+      final list = decoded['contacts'];
+      if (list is! List) return const [];
+      return list.whereType<Map<String, dynamic>>().toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static Future<void> clearContacts() async {
+    try {
+      await _s.delete(key: _contactsKey);
     } catch (_) {}
   }
 }

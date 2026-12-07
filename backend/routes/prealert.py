@@ -72,5 +72,10 @@ def battery_prealert():
     db.session.add(incident)
     db.session.commit()  # save first, then deliver (same rule as SOS)
 
-    alerts = dispatch_battery_prealert(incident, user)
+    alerts = dispatch_battery_prealert(
+        incident,
+        user,
+        sms_handled_by_client=bool(data.get("sms_handled_by_client", False)),
+        client_alerts=data.get("client_alerts"),
+    )
     return jsonify({"incident": incident.to_dict(), "alerts": alerts, "duplicate": False, "throttled": False}), 201

@@ -12,7 +12,10 @@ class SosPayloadAdapter {
     'other',
   };
 
-  static Map<String, dynamic> create(app.EmergencyEvent event) {
+  static Map<String, dynamic> create(
+    app.EmergencyEvent event, {
+    bool smsHandledByClient = true,
+  }) {
     final trigger = event.trigger == 'manual' ? 'button' : event.trigger;
     final location = event.location;
     return {
@@ -23,6 +26,9 @@ class SosPayloadAdapter {
         'latitude': location.latitude,
         'longitude': location.longitude,
       },
+      'sms_handled_by_client': smsHandledByClient,
+      if (event.smsResults != null)
+        'client_alerts': event.smsResults!.map((r) => r.toJson()).toList(),
     };
   }
 
@@ -33,6 +39,8 @@ class SosPayloadAdapter {
     required DateTime at,
     double? latitude,
     double? longitude,
+    bool smsHandledByClient = true,
+    List<Map<String, dynamic>>? clientAlerts,
   }) => {
     'id': id,
     'battery_level': batteryPercent,
@@ -41,6 +49,8 @@ class SosPayloadAdapter {
       'latitude': latitude,
       'longitude': longitude,
     },
+    'sms_handled_by_client': smsHandledByClient,
+    'client_alerts': ?clientAlerts,
   };
 
   static Map<String, dynamic> ping(device.LocationSnapshot location) => {

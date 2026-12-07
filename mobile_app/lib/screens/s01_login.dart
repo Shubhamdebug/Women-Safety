@@ -4,6 +4,7 @@ import '../config/routes.dart';
 import '../config/theme.dart';
 import '../services/app_state.dart';
 import '../widgets/common.dart';
+import '../widgets/server_settings_dialog.dart';
 
 /// S01 Login. Arrows: -> S02 Register, S03 Home (login OK),
 /// S13 Permissions (first login), S11 Safety Map and S12 Report (no login).
@@ -48,10 +49,13 @@ class _S01State extends State<S01Login> {
                 child: Form(
                   key: _key,
                   child: ListView(children: [
-                    const SizedBox(height: 24),
-                    const Align(
-                      alignment: Alignment.centerLeft,
-                      child: Icon(Icons.shield_outlined, color: AppColors.red, size: 56),
+                    const SizedBox(height: 16),
+                    const Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Icon(Icons.shield_outlined, color: AppColors.red, size: 56),
+                        Flexible(child: ServerStatusChip()),
+                      ],
                     ),
                     const SizedBox(height: 16),
                     const Text(AppConfig.appName,

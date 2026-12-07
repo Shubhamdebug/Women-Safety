@@ -1,4 +1,9 @@
-let API_BASE = localStorage.getItem("safeher_api") || "http://127.0.0.1:5000";
+const defaultApiBase =
+  window.location.protocol.startsWith("http") && window.location.pathname.startsWith("/dashboard")
+    ? window.location.origin
+    : "http://127.0.0.1:5000";
+
+let API_BASE = localStorage.getItem("safeher_api") || defaultApiBase;
 let TOKEN = localStorage.getItem("safeher_admin_token") || "";
 let ADMIN_USER = JSON.parse(localStorage.getItem("safeher_admin_user") || "null");
 
@@ -7,6 +12,8 @@ let allIncidents = [];
 let pollTimer = null;
 let map = null;
 let mapLayerGroup = null;
+let mapFittedOnce = false;
+let lastBounds = [];
 let categoryChart = null;
 let hourlyChart = null;
 
@@ -16,8 +23,18 @@ const dashboardView = document.getElementById("dashboardView");
 const loginForm = document.getElementById("loginForm");
 const loginError = document.getElementById("loginError");
 const apiBaseInput = document.getElementById("apiBaseInput");
+const liveIndicator = document.getElementById("liveIndicator");
 
 apiBaseInput.value = API_BASE;
+
+function esc(value) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
 
 // Helper for authenticated API calls
 async function apiFetch(path, options = {}) {
@@ -27,7 +44,7 @@ async function apiFetch(path, options = {}) {
   const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    if (res.status === 401 || res.status === 403) logout();
+    if (TOKEN && (res.status === 401 || res.status === 403)) logout();
     throw new Error(data.error || `Request failed (${res.status})`);
   }
   return data;
@@ -68,6 +85,7 @@ loginForm.addEventListener("submit", async (e) => {
 function logout() {
   TOKEN = "";
   ADMIN_USER = null;
+  mapFittedOnce = false;
   localStorage.removeItem("safeher_admin_token");
   localStorage.removeItem("safeher_admin_user");
   if (pollTimer) clearInterval(pollTimer);
@@ -77,11 +95,16 @@ function logout() {
 
 document.getElementById("logoutBtn").addEventListener("click", logout);
 document.getElementById("refreshBtn").addEventListener("click", refreshAll);
+document.getElementById("fitMapBtn").addEventListener("click", () => {
+  if (map && lastBounds.length > 0) {
+    map.fitBounds(lastBounds, { padding: [35, 35], maxZoom: 15 });
+  }
+});
 
 // Filter Buttons
-document.querySelectorAll(".filter-btn").forEach((btn) => {
+document.querySelectorAll(".filter-btn[data-filter]").forEach((btn) => {
   btn.addEventListener("click", () => {
-    document.querySelectorAll(".filter-btn").forEach((b) => b.classList.remove("active"));
+    document.querySelectorAll(".filter-btn[data-filter]").forEach((b) => b.classList.remove("active"));
     btn.classList.add("active");
     currentFilter = btn.dataset.filter;
     renderIncidentList();
@@ -94,6 +117,7 @@ function startDashboard() {
   document.getElementById("adminInfo").textContent = `Logged in as ${ADMIN_USER.name} (${ADMIN_USER.phone})`;
 
   initMap();
+  setTimeout(() => map && map.invalidateSize(), 50);
   refreshAll();
   if (pollTimer) clearInterval(pollTimer);
   pollTimer = setInterval(refreshAll, 5000); // Live polling every 5 seconds
@@ -104,8 +128,8 @@ function initMap() {
   // Default center: India (auto-fits when hotspots/SOS load)
   map = L.map("hotspotMap").setView([20.5937, 78.9629], 5);
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-  attribution: "&copy; OpenStreetMap contributors",
-}).addTo(map);
+    attribution: "&copy; OpenStreetMap contributors",
+  }).addTo(map);
   mapLayerGroup = L.layerGroup().addTo(map);
 }
 
@@ -117,19 +141,23 @@ async function refreshAll() {
       apiFetch("/api/admin/hotspots?days=30"),
     ]);
 
-    renderKPIs(statsData);
     allIncidents = incidentsData.incidents || [];
+    renderKPIs(statsData);
     renderIncidentList();
     renderMap(hotspotsData.hotspots || [], allIncidents);
     renderCharts(statsData);
+
+    liveIndicator.classList.remove("offline");
+    liveIndicator.textContent = `LIVE POLLING (5s) · ${new Date().toLocaleTimeString()}`;
   } catch (err) {
     console.error("Dashboard sync error:", err.message);
+    liveIndicator.classList.add("offline");
+    liveIndicator.textContent = "DISCONNECTED — RETRYING";
   }
 }
 
 function renderKPIs(stats) {
-  const activeSos = allIncidents.filter((i) => i.kind === "sos" && i.status === "active").length
-    || (stats.by_status && stats.by_status.active) || 0;
+  const activeSos = allIncidents.filter((i) => i.kind === "sos" && i.status === "active").length;
   document.getElementById("kpiActiveSos").textContent = activeSos;
   document.getElementById("kpiTotal").textContent = stats.total || 0;
   document.getElementById("kpiLast24").textContent = stats.last_24h || 0;
@@ -149,6 +177,8 @@ function renderIncidentList() {
     filtered = allIncidents.filter((i) => i.kind === "sos");
   } else if (currentFilter === "report") {
     filtered = allIncidents.filter((i) => i.kind === "report");
+  } else if (currentFilter === "battery") {
+    filtered = allIncidents.filter((i) => i.kind === "battery");
   }
 
   if (!filtered.length) {
@@ -159,27 +189,36 @@ function renderIncidentList() {
   container.innerHTML = filtered
     .map((inc) => {
       const isSos = inc.kind === "sos";
+      const isBattery = inc.kind === "battery";
       const isActive = inc.status === "active";
+
+      const badgeClass = isSos ? "badge-sos" : isBattery ? "badge-battery" : "badge-report";
+      const badgeLabel = isSos ? "SOS ALERT" : isBattery ? "LOW BATTERY" : "ANONYMOUS REPORT";
+
+      const userName = inc.user ? esc(inc.user.name) : "User";
+      const userPhone = inc.user ? esc(inc.user.phone) : "N/A";
       const title = isSos
-        ? `${inc.user ? inc.user.name : "User"} (${inc.user ? inc.user.phone : "N/A"})`
-        : `Anonymous Report — ${(inc.category || "other").replace("_", " ").toUpperCase()}`;
+        ? `${userName} (${userPhone})`
+        : isBattery
+          ? `${userName} (${userPhone}) — Low battery (${inc.battery_level ?? "?"}%)`
+          : `Anonymous Report — ${esc((inc.category || "other").replace("_", " ").toUpperCase())}`;
 
       const timeStr = new Date(inc.created_at).toLocaleString();
       const locStr = inc.latitude != null ? `${inc.latitude.toFixed(4)}, ${inc.longitude.toFixed(4)}` : "No GPS";
 
       return `
-        <div class="incident-card ${isSos && isActive ? "sos-active" : ""}" onclick="openIncidentDetail('${inc.id}', '${inc.kind}')">
+        <div class="incident-card ${isSos && isActive ? "sos-active" : ""}" onclick="openIncidentDetail('${esc(inc.id)}', '${esc(inc.kind)}')">
           <div class="card-top">
-            <span class="badge ${isSos ? "badge-sos" : "badge-report"}">${isSos ? "SOS ALERT" : "ANONYMOUS REPORT"}</span>
-            <span class="badge ${isActive ? "badge-active" : "badge-closed"}">${inc.status}</span>
+            <span class="badge ${badgeClass}">${badgeLabel}</span>
+            <span class="badge ${isActive ? "badge-active" : "badge-closed"}">${esc(inc.status)}</span>
           </div>
           <div class="card-title">${title}</div>
-          ${inc.description ? `<p class="muted">${inc.description}</p>` : ""}
+          ${inc.description ? `<p class="muted">${esc(inc.description)}</p>` : ""}
           <div class="card-meta">
-            <span>📍 ${locStr}</span>
-            ${isSos && inc.battery_level != null ? `<span>🔋 ${inc.battery_level}%</span>` : ""}
-            ${isSos && inc.trigger ? `<span>⚡ ${inc.trigger}</span>` : ""}
-            <span>🕒 ${timeStr}</span>
+            <span>📍 ${esc(locStr)}</span>
+            ${(isSos || isBattery) && inc.battery_level != null ? `<span>🔋 ${inc.battery_level}%</span>` : ""}
+            ${isSos && inc.trigger ? `<span>⚡ ${esc(inc.trigger)}</span>` : ""}
+            <span>🕒 ${esc(timeStr)}</span>
           </div>
         </div>
       `;
@@ -204,7 +243,7 @@ function renderMap(hotspots, incidents) {
       radius,
     })
       .bindPopup(
-        `<b>Hotspot (${h.risk_level.toUpperCase()} RISK)</b><br/>
+        `<b>Hotspot (${esc(h.risk_level.toUpperCase())} RISK)</b><br/>
          Incidents: ${h.incident_count}<br/>
          Peak Hour: ${h.peak_hour}:00`
       )
@@ -226,15 +265,17 @@ function renderMap(hotspots, incidents) {
       })
         .bindPopup(
           `<b>🚨 ACTIVE SOS</b><br/>
-           User: ${sos.user ? sos.user.name : "Unknown"}<br/>
-           Phone: ${sos.user ? sos.user.phone : "N/A"}`
+           User: ${esc(sos.user ? sos.user.name : "Unknown")}<br/>
+           Phone: ${esc(sos.user ? sos.user.phone : "N/A")}`
         )
         .addTo(mapLayerGroup);
 
       bounds.push([sos.latitude, sos.longitude]);
     });
 
-  if (bounds.length > 0) {
+  lastBounds = bounds;
+  if (!mapFittedOnce && bounds.length > 0) {
+    mapFittedOnce = true;
     map.fitBounds(bounds, { padding: [35, 35], maxZoom: 15 });
   }
 }
@@ -298,14 +339,40 @@ async function openIncidentDetail(id, kind) {
 
   if (kind === "report") {
     const rep = allIncidents.find((i) => i.id === id);
+    if (!rep) {
+      body.innerHTML = `<div class="error-box">Report details unavailable.</div>`;
+      return;
+    }
     document.getElementById("modalTitle").textContent = "Anonymous Report Details";
     body.innerHTML = `
       <div class="detail-box">
-        <p><b>Category:</b> ${rep.category}</p>
-        <p><b>Description:</b> ${rep.description || "None provided"}</p>
+        <p><b>Category:</b> ${esc(rep.category)}</p>
+        <p><b>Description:</b> ${esc(rep.description || "None provided")}</p>
         <p><b>Location:</b> ${rep.latitude}, ${rep.longitude}</p>
-        <p><b>Submitted At:</b> ${new Date(rep.created_at).toLocaleString()}</p>
+        <p><b>Submitted At:</b> ${esc(new Date(rep.created_at).toLocaleString())}</p>
         <p class="muted" style="margin-top:6px;">🔒 Identity is strictly anonymous (no user_id stored).</p>
+      </div>
+    `;
+    return;
+  }
+
+  if (kind === "battery") {
+    const notice = allIncidents.find((i) => i.id === id);
+    if (!notice) {
+      body.innerHTML = `<div class="error-box">Low-battery notice unavailable.</div>`;
+      return;
+    }
+    const locText = notice.latitude != null
+      ? `${notice.latitude}, ${notice.longitude} — <a href="https://www.google.com/maps?q=${notice.latitude},${notice.longitude}" target="_blank" style="color:#38bdf8;">Open in Google Maps</a>`
+      : "Not available";
+    document.getElementById("modalTitle").textContent = "Low Battery Pre-Alert Notice";
+    body.innerHTML = `
+      <div class="detail-box">
+        <p><b>User:</b> ${esc(notice.user ? notice.user.name : "Unknown")} (${esc(notice.user ? notice.user.phone : "N/A")})</p>
+        <p><b>Battery Level:</b> ${notice.battery_level ?? "N/A"}%</p>
+        <p><b>Last Known GPS:</b> ${locText}</p>
+        <p><b>Recorded At:</b> ${esc(new Date(notice.created_at).toLocaleString())}</p>
+        <p class="muted" style="margin-top:6px;">Informational low-battery notice (not an emergency SOS).</p>
       </div>
     `;
     return;
@@ -317,28 +384,33 @@ async function openIncidentDetail(id, kind) {
   try {
     const data = await apiFetch(`/api/sos/${id}`);
     const sos = data.incident;
-    const mapLink = sos.latitude != null
+    const hasCoords = sos.latitude != null && sos.longitude != null;
+    const mapLink = hasCoords
       ? `https://www.google.com/maps?q=${sos.latitude},${sos.longitude}`
       : null;
 
     body.innerHTML = `
       <div class="detail-box">
-        <p><b>Victim Name:</b> ${sos.user ? sos.user.name : "Unknown"} (${sos.user ? sos.user.phone : ""})</p>
-        <p><b>Status:</b> ${sos.status.toUpperCase()} | <b>Trigger:</b> ${sos.trigger || "button"} | <b>Battery:</b> ${sos.battery_level ?? "N/A"}%</p>
-        <p><b>Latest GPS:</b> ${sos.latitude}, ${sos.longitude} ${mapLink ? `— <a href="${mapLink}" target="_blank" style="color:#38bdf8;">Open in Google Maps</a>` : ""}</p>
+        <p><b>Victim Name:</b> ${esc(sos.user ? sos.user.name : "Unknown")} (${esc(sos.user ? sos.user.phone : "")})</p>
+        <p><b>Status:</b> ${esc(sos.status.toUpperCase())} | <b>Trigger:</b> ${esc(sos.trigger || "button")} | <b>Battery:</b> ${sos.battery_level ?? "N/A"}%</p>
+        <p><b>Latest GPS:</b> ${hasCoords ? `${sos.latitude}, ${sos.longitude}` : "Not available"} ${mapLink ? `— <a href="${mapLink}" target="_blank" style="color:#38bdf8;">Open in Google Maps</a>` : ""}</p>
       </div>
 
       <div class="detail-box">
         <b>Live Location Pings (${(sos.pings || []).length}):</b>
         ${(sos.pings || []).length
-          ? sos.pings.map((p) => `<div class="muted">• ${p.latitude.toFixed(5)}, ${p.longitude.toFixed(5)} at ${new Date(p.recorded_at).toLocaleTimeString()}</div>`).join("")
+          ? sos.pings.map((p) => `<div class="muted">• ${p.latitude.toFixed(5)}, ${p.longitude.toFixed(5)} at ${esc(new Date(p.recorded_at).toLocaleTimeString())}</div>`).join("")
           : `<p class="muted">No additional tracking pings recorded yet.</p>`}
       </div>
 
       <div class="detail-box">
         <b>Guardian Alert Logs (${(sos.alerts || []).length}):</b>
         ${(sos.alerts || []).length
-          ? sos.alerts.map((a) => `<div class="muted">• ${a.channel.toUpperCase()} to ${a.recipient} — <b>${a.status}</b></div>`).join("")
+          ? sos.alerts.map((a) => {
+              const target = a.recipient || (a.channel === "dashboard" ? "Dashboard" : "Guardian");
+              const detail = a.detail ? ` (${esc(a.detail)})` : "";
+              return `<div class="muted">• ${esc(a.channel.toUpperCase())} to ${esc(target)} — <b>${esc(a.status)}</b>${detail}</div>`;
+            }).join("")
           : `<p class="muted">No alert logs found.</p>`}
       </div>
     `;
@@ -348,17 +420,25 @@ async function openIncidentDetail(id, kind) {
       resolveBtn.className = "btn-success";
       resolveBtn.textContent = "Mark SOS as Resolved";
       resolveBtn.onclick = async () => {
-        await apiFetch(`/api/sos/${id}/resolve`, {
-          method: "POST",
-          body: JSON.stringify({ status: "resolved" }),
-        });
-        modal.classList.add("hidden");
-        refreshAll();
+        resolveBtn.disabled = true;
+        resolveBtn.textContent = "Resolving...";
+        try {
+          await apiFetch(`/api/sos/${id}/resolve`, {
+            method: "POST",
+            body: JSON.stringify({ status: "resolved" }),
+          });
+          modal.classList.add("hidden");
+          refreshAll();
+        } catch (err) {
+          resolveBtn.disabled = false;
+          resolveBtn.textContent = "Mark SOS as Resolved";
+          body.insertAdjacentHTML("beforeend", `<div class="error-box">${esc(err.message)}</div>`);
+        }
       };
       actions.appendChild(resolveBtn);
     }
   } catch (err) {
-    body.innerHTML = `<div class="error-box">${err.message}</div>`;
+    body.innerHTML = `<div class="error-box">${esc(err.message)}</div>`;
   }
 }
 

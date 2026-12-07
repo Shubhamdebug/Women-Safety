@@ -24,6 +24,20 @@ class AppConfig {
   /// Two peaks closer than this count as one (a single jolt rings for a few samples).
   static const shakePeakGap = Duration(milliseconds: 120);
 
+  /// Fake call. The caller name is pre-filled until the user saves their own.
+  static const fakeCallDefaultName = 'Mom';
+
+  /// The "Ring in" choices on the setup screen (the second one is the default).
+  static const fakeCallDelays = [
+    Duration(seconds: 5),
+    Duration(seconds: 30),
+    Duration(minutes: 1),
+    Duration(minutes: 5),
+  ];
+
+  /// An unanswered fake call stops ringing after this long, like a missed call.
+  static const fakeCallRingTimeout = Duration(seconds: 30);
+
   /// Fallback start view for the maps: an overview of India. It is NOT tied to a
   /// campus, and the maps can be panned and zoomed anywhere. When the phone's
   /// location is known, the Safety Map and the Report map open there instead.
@@ -33,12 +47,21 @@ class AppConfig {
   /// Street-level zoom for a map that opens on the user's location or a report.
   static const nearbyZoom = 15.0;
 
-  /// Backend address. 10.0.2.2 reaches your laptop from the Android EMULATOR.
-  /// For a REAL phone, build with your laptop's Wi-Fi IP, e.g.:
-  ///   flutter run --dart-define=API_BASE_URL=http://192.168.1.8:5000
-  ///   flutter build apk --release --dart-define=API_BASE_URL=http://192.168.1.8:5000
-  static const apiBaseUrl =
-      String.fromEnvironment('API_BASE_URL', defaultValue: 'http://10.0.2.2:5000');
+  /// Optional compile-time override. Leave unset to use [defaultProductionUrl]
+  /// (when set) or local mDNS (`kavach.local`) / LAN auto-discovery.
+  static const configuredApiBaseUrl =
+      String.fromEnvironment('API_BASE_URL', defaultValue: '');
+
+  /// Deployed cloud backend URL (Render). When non-empty and no override is set,
+  /// the app connects here from any network (mobile data, Wi-Fi, hotspot).
+  static const defaultProductionUrl = '';
+
+  static const defaultMdnsHost = 'kavach.local';
+  static const defaultServerPort = 5000;
+  static const defaultDiscoveryPort = 5001;
+  static const fallbackBaseUrl = defaultProductionUrl != ''
+      ? defaultProductionUrl
+      : 'http://$defaultMdnsHost:$defaultServerPort';
 
   static const tileUrl = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
   static const userAgent = 'com.example.wsa_app';

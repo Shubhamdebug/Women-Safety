@@ -7,7 +7,7 @@ import '../widgets/common.dart';
 
 /// S03 Home. Arrows: tap SOS -> S05, shake -> S04, Start -> S06,
 /// Contacts S07, History S10, Safety Map S11, Report S12,
-/// Profile S09, change permissions S13.
+/// Profile S09, Fake call S14, change permissions S13.
 class S03Home extends StatelessWidget {
   const S03Home({super.key});
 
@@ -160,6 +160,7 @@ class S03Home extends StatelessWidget {
                 SizedBox(width: 12),
                 Expanded(child: _NavCard('Report', Routes.report)),
               ]),
+              const _NavCard('Fake call', Routes.fakeCallSetup),
               Center(
                 child: TextButton(
                   onPressed: () => Navigator.pushNamed(context, Routes.permissions),

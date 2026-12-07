@@ -5,3 +5,5 @@ PyJWT>=2.8
 pytest>=8.0
 Flask-Limiter
 setuptools<81
+gunicorn>=22.0
+psycopg2-binary>=2.9.9

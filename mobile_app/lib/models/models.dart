@@ -1,4 +1,5 @@
 import '../features/safety_device/domain/models.dart' as device;
+import '../services/sms_service.dart';
 
 class Account {
   final String name, phone, email, password; // password: mock only, backend must hash
@@ -9,6 +10,26 @@ class Contact {
   final String id;
   String name, phone, relationship;
   Contact({required this.id, required this.name, required this.phone, required this.relationship});
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'phone': phone,
+        'relation': relationship,
+      };
+
+  static Contact? fromJson(Map<String, dynamic> j) {
+    final id = j['id']?.toString();
+    final name = j['name'];
+    final phone = j['phone'];
+    if (id == null || name is! String || phone is! String) return null;
+    return Contact(
+      id: id,
+      name: name,
+      phone: phone,
+      relationship: (j['relation'] ?? '') as String,
+    );
+  }
 }
 
 /// status: active | resolved | cancelled
@@ -27,6 +48,7 @@ class EmergencyEvent {
   bool? savedOnDevice;
   device.LocationSnapshot? location;
   device.LocationFailure? locationFailure;
+  List<SmsDelivery>? smsResults;
   EmergencyEvent({
     required this.id,
     required this.time,
@@ -38,6 +60,7 @@ class EmergencyEvent {
     this.savedOnDevice,
     this.location,
     this.locationFailure,
+    this.smsResults,
   });
 
   /// Only what is needed to resend an unsent SOS after a restart.
@@ -47,6 +70,8 @@ class EmergencyEvent {
     'trigger': trigger,
     'location': location?.toJson(),
     'locationFailure': locationFailure?.name,
+    if (smsResults != null)
+      'smsResults': smsResults!.map((r) => r.toJson()).toList(),
   };
 
   /// Returns null if the saved data is damaged (then it is simply dropped).
@@ -57,6 +82,9 @@ class EmergencyEvent {
     if (id is! String || trigger is! String || t == null) return null;
     device.LocationSnapshot? location;
     device.LocationFailure? failure;
+    List<SmsDelivery>? smsResults;
+    String contactsStatus = 'not_notified';
+    String alertDetail = '';
     try {
       if (j['location'] is Map<String, dynamic>) {
         location = device.LocationSnapshot.fromJson(
@@ -73,6 +101,22 @@ class EmergencyEvent {
       location = null;
       failure = device.LocationFailure.unavailable;
     }
+    try {
+      if (j['smsResults'] is List) {
+        smsResults = (j['smsResults'] as List)
+            .whereType<Map<String, dynamic>>()
+            .map(SmsDelivery.fromJson)
+            .whereType<SmsDelivery>()
+            .toList();
+        final sentCount = smsResults.where((r) => r.sent).length;
+        if (sentCount > 0) {
+          contactsStatus = 'handed_off';
+          alertDetail = '$sentCount of ${smsResults.length} contact(s) alerted via phone SMS';
+        }
+      }
+    } catch (_) {
+      smsResults = null;
+    }
     return EmergencyEvent(
       id: id,
       time: t.toLocal(),
@@ -80,6 +124,9 @@ class EmergencyEvent {
       savedOnDevice: true,
       location: location,
       locationFailure: failure,
+      smsResults: smsResults,
+      contactsStatus: contactsStatus,
+      alertDetail: alertDetail,
     );
   }
 }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/app_state.dart';
+import '../services/fake_call_service.dart';
 import '../screens/s01_login.dart';
 import '../screens/s02_register.dart';
 import '../screens/s03_home.dart';
@@ -13,6 +14,9 @@ import '../screens/s10_history.dart';
 import '../screens/s11_safety_map.dart';
 import '../screens/s12_report.dart';
 import '../screens/s13_permissions.dart';
+import '../screens/s14_fake_call_setup.dart';
+import '../screens/s15_fake_incoming.dart';
+import '../screens/s16_fake_in_call.dart';
 
 /// Route names follow the S-numbers in the workflow diagram.
 class Routes {
@@ -29,6 +33,9 @@ class Routes {
   static const map = '/map'; // S11
   static const report = '/report'; // S12
   static const permissions = '/permissions'; // S13
+  static const fakeCallSetup = '/fake-call'; // S14
+  static const fakeIncoming = '/fake-incoming'; // S15
+  static const fakeInCall = '/fake-in-call'; // S16
 }
 
 /// Lets code outside a screen (the shake sensor) open screens.
@@ -41,6 +48,18 @@ void openShakeCountdown() {
   if (nav == null || !AppState.I.shakeArmed) return;
   AppState.I.countdownOpen = true; // set now so a second shake cannot open another one
   nav.pushNamed(Routes.sosCountdown);
+}
+
+/// Opens the fake incoming call (S15) when its scheduled time arrives.
+/// Returns false, so the service drops the call, when this is a bad moment:
+/// not logged in, or a real SOS countdown is open (it must never be covered).
+bool openFakeCall(FakeCallConfig cfg) {
+  final nav = navigatorKey.currentState;
+  if (nav == null || AppState.I.user == null || AppState.I.countdownOpen) {
+    return false;
+  }
+  nav.pushNamed(Routes.fakeIncoming);
+  return true;
 }
 
 final Map<String, WidgetBuilder> appRoutes = {
@@ -57,4 +76,7 @@ final Map<String, WidgetBuilder> appRoutes = {
   Routes.map: (_) => const S11SafetyMap(),
   Routes.report: (_) => const S12Report(),
   Routes.permissions: (_) => const S13Permissions(),
+  Routes.fakeCallSetup: (_) => const S14FakeCallSetup(),
+  Routes.fakeIncoming: (_) => const S15FakeIncoming(),
+  Routes.fakeInCall: (_) => const S16FakeInCall(),
 };

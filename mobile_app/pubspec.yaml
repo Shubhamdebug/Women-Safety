@@ -43,6 +43,7 @@ dependencies:
   geolocator: ^14.0.2
   permission_handler: ^13.0.2
   battery_plus: ^7.1.2
+  wakelock_plus: ^1.5.2
 
 dev_dependencies:
   flutter_test:

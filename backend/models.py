@@ -127,11 +127,15 @@ class AlertLog(db.Model):
     detail = db.Column(db.String(255))
     created_at = db.Column(db.DateTime, default=utcnow)
 
+    guardian = db.relationship("Guardian")
+
     def to_dict(self):
         return {
             "channel": self.channel,
             "status": self.status,
             "guardian_id": self.guardian_id,
+            "recipient": self.guardian.name if self.guardian else "Dashboard",
+            "guardian_phone": self.guardian.phone if self.guardian else None,
             "detail": self.detail,
             "created_at": iso(self.created_at),
         }

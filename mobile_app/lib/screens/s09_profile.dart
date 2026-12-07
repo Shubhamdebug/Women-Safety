@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import '../config/routes.dart';
 import '../config/theme.dart';
 import '../services/app_state.dart';
+import '../services/server_discovery.dart';
 import '../widgets/common.dart';
+import '../widgets/server_settings_dialog.dart';
 
 /// S09 Profile. Arrow: log out -> S01 Login.
 class S09Profile extends StatefulWidget {
@@ -70,6 +72,19 @@ class _S09State extends State<S09Profile> {
                     style: TextStyle(fontWeight: FontWeight.w700)),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.pushNamed(context, Routes.permissions),
+              ),
+              ListenableBuilder(
+                listenable: ServerDiscovery.I,
+                builder: (context, _) => ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Server connection',
+                      style: TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: Text(
+                    '${ServerDiscovery.I.activeUrl} (${ServerDiscovery.I.lastMethod})',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => showServerSettingsDialog(context),
+                ),
               ),
               if (kDebugMode)
                 ListenableBuilder(

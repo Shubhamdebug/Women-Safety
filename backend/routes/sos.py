@@ -78,7 +78,12 @@ def create_sos():
     db.session.add(incident)
     db.session.commit()  # STEP 1: save first. The SOS is now safe in the database.
 
-    alerts = dispatch_sos(incident, user)  # STEP 2: delivery (can fail without losing step 1)
+    alerts = dispatch_sos(
+        incident,
+        user,
+        sms_handled_by_client=bool(data.get("sms_handled_by_client", False)),
+        client_alerts=data.get("client_alerts"),
+    )  # STEP 2: delivery/logging (can fail without losing step 1)
     return jsonify({"incident": incident.to_dict(), "alerts": alerts, "duplicate": False}), 201
 
 

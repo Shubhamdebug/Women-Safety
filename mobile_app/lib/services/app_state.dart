@@ -13,7 +13,9 @@ import '../features/safety_device/domain/models.dart' as device;
 import '../features/safety_device/domain/ports.dart';
 import '../models/models.dart';
 import 'api_client.dart';
+import 'server_discovery.dart';
 import 'session_store.dart';
+import 'sms_service.dart';
 
 /// Data layer: talks to the Flask backend. An SOS that has not reached the
 /// server yet is also saved in encrypted storage and resent after a restart.
@@ -23,8 +25,10 @@ class AppState extends ChangeNotifier {
     LocationRepository? locations,
     SosPost? post,
     SosTrackingSession? tracking,
+    SmsSender? sms,
   }) : _locations = locations ?? AndroidLocationRepository(),
        _postSos = post ?? ApiClient.I.post,
+       _sms = sms ?? AndroidSmsSender(),
        tracking =
            tracking ??
            SosTrackingSession(
@@ -40,12 +44,20 @@ class AppState extends ChangeNotifier {
     required LocationRepository locations,
     required SosPost post,
     required SosTrackingSession tracking,
-  }) => AppState._(locations: locations, post: post, tracking: tracking);
+    SmsSender? sms,
+  }) => AppState._(
+    locations: locations,
+    post: post,
+    tracking: tracking,
+    sms: sms,
+  );
 
   final LocationRepository _locations;
   final SosPost _postSos;
+  final SmsSender _sms;
   final SosTrackingSession tracking;
   final Map<String, Future<bool>> _sends = {};
+  final Map<String, List<SmsDelivery>> _batterySmsSent = {};
   Future<void> _pendingWrite = Future.value();
 
   void _trackingChanged() {
@@ -200,10 +212,18 @@ class AppState extends ChangeNotifier {
   /// - server unreachable: keep the saved login so the SOS screen still opens
   ///   (an offline safety app must not lock you out).
   Future<bool> restoreSession() async {
+    await ServerDiscovery.I.ensureInitialized();
     _setupDone = await SessionStore.loadSetupDone();
     final saved = await SessionStore.load();
-    if (saved == null) return false;
+    if (saved == null) {
+      unawaited(ServerDiscovery.I.discover(forceSubnetScan: false));
+      return false;
+    }
     ApiClient.I.token = saved.token;
+    final cachedContacts = await SessionStore.loadContacts(saved.phone);
+    if (cachedContacts.isNotEmpty && contacts.isEmpty) {
+      contacts.addAll(cachedContacts.map(Contact.fromJson).whereType<Contact>());
+    }
     final r = await ApiClient.I.get('/api/auth/me').timeout(
           const Duration(seconds: 3),
           onTimeout: () => const ApiResult(false, 0, {}, 'timeout'),
@@ -212,6 +232,8 @@ class AppState extends ChangeNotifier {
       ApiClient.I.token = null;
       await SessionStore.clear();
       await SessionStore.clearPendingSos();
+      await SessionStore.clearContacts();
+      contacts.clear();
       return false;
     }
     user = Account(saved.name, saved.phone, '', '');
@@ -248,8 +270,10 @@ class AppState extends ChangeNotifier {
     user = null;
     ApiClient.I.token = null;
     resumedPendingSos = false;
+    _batterySmsSent.clear();
     unawaited(SessionStore.clear());
     unawaited(SessionStore.clearPendingSos());
+    unawaited(SessionStore.clearContacts());
     contacts.clear();
     events.clear();
     liveSharing = false;
@@ -279,6 +303,14 @@ class AppState extends ChangeNotifier {
       phone: j['phone'] as String,
       relationship: (j['relation'] ?? '') as String);
 
+  void _persistContacts() {
+    final phone = user?.phone;
+    if (phone == null || phone.isEmpty) return;
+    unawaited(
+      SessionStore.saveContacts(contacts.map((c) => c.toJson()).toList(), phone),
+    );
+  }
+
   /// GET /api/guardians
   Future<void> loadContacts() async {
     final r = await ApiClient.I.get('/api/guardians');
@@ -287,6 +319,7 @@ class AppState extends ChangeNotifier {
     contacts
       ..clear()
       ..addAll(list.map(_contactFrom));
+    _persistContacts();
     _go();
   }
 
@@ -296,6 +329,7 @@ class AppState extends ChangeNotifier {
         .post('/api/guardians', {'name': n, 'phone': p, 'relation': rel});
     if (!r.ok) return r.error;
     contacts.add(_contactFrom(r.data['guardian']));
+    _persistContacts();
     _go();
     return null;
   }
@@ -305,6 +339,7 @@ class AppState extends ChangeNotifier {
     final r = await ApiClient.I.delete('/api/guardians/${c.id}');
     if (!r.ok && r.status != 404) return r.error; // 404 = already gone
     contacts.remove(c);
+    _persistContacts();
     _go();
     return null;
   }
@@ -319,6 +354,7 @@ class AppState extends ChangeNotifier {
     c.name = g['name'] as String;
     c.phone = g['phone'] as String;
     c.relationship = (g['relation'] ?? '') as String;
+    _persistContacts();
     _go();
     return null;
   }
@@ -397,6 +433,8 @@ class AppState extends ChangeNotifier {
       await _savePending(e);
     }
     if (e.status != 'active' || user != owner) return false;
+    await _dispatchPhoneSmsForEvent(e, owner);
+    if (e.status != 'active' || user != owner) return false;
     if (!online) {
       lastSendError = 'Offline switch is on (demo)';
       _go();
@@ -421,30 +459,69 @@ class AppState extends ChangeNotifier {
     }
     e.syncStatus = 'received';
     unawaited(SessionStore.clearPendingSos(e.id)); // the server has it now
-    if (r.data['duplicate'] != true) {
+    if (r.data['duplicate'] != true && e.smsResults == null) {
       final alerts = ((r.data['alerts'] as List?) ?? [])
           .where((a) => a['channel'] == 'sms')
           .toList();
       final delivered = alerts
-          .where((a) => a['status'] == 'sent' || a['status'] == 'simulated')
+          .where((a) => a['status'] == 'sent')
           .length;
-      final simulated = alerts.any((a) => a['status'] == 'simulated');
       if (delivered > 0) {
         e.contactsStatus = 'handed_off';
-        e.alertDetail =
-            '$delivered of ${alerts.length} contact(s) alerted'
-            '${simulated ? ' (demo: SMS is simulated)' : ''}';
+        e.alertDetail = '$delivered of ${alerts.length} contact(s) alerted via phone SMS';
       } else {
         e.contactsStatus = 'not_notified';
         e.alertDetail = alerts.isEmpty
             ? 'No emergency contacts saved. Add contacts first.'
-            : 'SMS to contacts failed';
+            : 'Phone SMS to contacts failed';
       }
     }
     // The user cancelled while the request was in flight: close it on the server too.
     if (e.status != 'active') _closeOnServer(e, e.status);
     _go();
     return true;
+  }
+
+  /// Sends emergency SMS directly from the host phone so guardians are alerted
+  /// via cellular SMS without relying on the backend server.
+  Future<void> _dispatchPhoneSmsForEvent(EmergencyEvent e, Account owner) async {
+    if (e.smsResults != null) return; // already attempted for this SOS ID
+    if (contacts.isEmpty) {
+      e.contactsStatus = 'not_notified';
+      e.alertDetail = 'No emergency contacts saved. Add contacts first.';
+      _go();
+      return;
+    }
+    final message = PhoneSmsDispatcher.buildSosMessage(
+      userName: owner.name,
+      latitude: e.location?.latitude,
+      longitude: e.location?.longitude,
+    );
+    final deliveries = await PhoneSmsDispatcher.sendToGuardians(
+      sender: _sms,
+      contacts: List.of(contacts),
+      message: message,
+      allowPrompt: true,
+    );
+    if (e.status != 'active' || user != owner) return;
+    e.smsResults = deliveries;
+    final sentCount = deliveries.where((d) => d.sent).length;
+    final failedCount = deliveries.length - sentCount;
+    if (sentCount > 0) {
+      e.contactsStatus = 'handed_off';
+      e.alertDetail =
+          '$sentCount of ${deliveries.length} contact(s) alerted via phone SMS'
+          '${failedCount > 0 ? ' ($failedCount failed)' : ''}';
+    } else {
+      e.contactsStatus = 'not_notified';
+      final reason = deliveries
+          .map((d) => d.detail)
+          .firstWhere((d) => d.isNotEmpty, orElse: () => '');
+      e.alertDetail = reason.isNotEmpty
+          ? 'Phone SMS failed: $reason'
+          : 'Phone SMS to contacts failed';
+    }
+    await _savePending(e);
   }
 
   /// Tells the server the SOS is over. Best effort: if it fails, the local
@@ -455,13 +532,33 @@ class AppState extends ChangeNotifier {
   }
 
   /// Low-battery pre-alert. NOT an SOS: it never opens the countdown or starts
-  /// live sharing. Returns true once the server has it (a repeat of the same id
-  /// or a throttled request also counts), so the monitor can stop retrying.
+  /// live sharing. Sends the notice SMS from the host phone once per episode
+  /// and logs it to the server.
   Future<bool> sendBatteryPreAlert(String eventId, int level) async {
     final owner = user;
-    if (owner == null || !online) return false;
+    if (owner == null) return false;
     final where = await _lastKnownCoords();
     if (user != owner) return false;
+
+    var deliveries = _batterySmsSent[eventId];
+    if (deliveries == null && contacts.isNotEmpty) {
+      final msg = PhoneSmsDispatcher.buildBatteryMessage(
+        userName: owner.name,
+        batteryLevel: level,
+        latitude: where?[0],
+        longitude: where?[1],
+      );
+      deliveries = await PhoneSmsDispatcher.sendToGuardians(
+        sender: _sms,
+        contacts: List.of(contacts),
+        message: msg,
+        allowPrompt: false,
+      );
+      if (user != owner) return false;
+      _batterySmsSent[eventId] = deliveries;
+    }
+
+    if (!online) return false;
     final r = await _postSos(
       '/api/prealert/battery',
       SosPayloadAdapter.batteryPreAlert(
@@ -470,6 +567,7 @@ class AppState extends ChangeNotifier {
         at: DateTime.now(),
         latitude: where?[0],
         longitude: where?[1],
+        clientAlerts: deliveries?.map((d) => d.toJson()).toList(),
       ),
     );
     if (user != owner) return false;
