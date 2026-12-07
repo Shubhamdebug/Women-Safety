@@ -8,7 +8,9 @@ BASE_DIR = Path(__file__).resolve().parent
 def _database_url():
     raw = os.environ.get("DATABASE_URL", "").strip()
     if raw.startswith("postgres://"):
-        return raw.replace("postgres://", "postgresql://", 1)
+        return raw.replace("postgres://", "postgresql+psycopg://", 1)
+    if raw.startswith("postgresql://"):
+        return raw.replace("postgresql://", "postgresql+psycopg://", 1)
     return raw or f"sqlite:///{BASE_DIR / 'safeher.db'}"
 
 
